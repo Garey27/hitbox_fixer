@@ -42,8 +42,8 @@ jobs:
 
               SO="build/linux/hitbox_fixer_mm_i386.so"
               ls -lh "$SO"
-              ldd "$SO"
-              if ldd "$SO" | grep -qE "libstdc\+\+|libgcc_s"; then
+              readelf -d "$SO" | grep NEEDED
+              if readelf -d "$SO" | grep NEEDED | grep -qE "libstdc\+\+|libgcc_s"; then
                 echo "ERROR: dynamic libstdc++ or libgcc_s dependency detected!"
                 exit 1
               fi

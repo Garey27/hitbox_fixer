@@ -133,7 +133,12 @@ if(UNIX AND NOT APPLE)
   set_target_properties(hitbox_fixer_mm PROPERTIES
     OUTPUT_NAME "hitbox_fixer_mm_i386"
   )
-  target_link_options(hitbox_fixer_mm PRIVATE -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL)
+  target_link_options(hitbox_fixer_mm PRIVATE
+    -static-libstdc++
+    -static-libgcc
+    -Wl,--as-needed
+    -Wl,--exclude-libs,ALL
+  )
 endif()
 
 function(hbf_apply_warnings target_name)
