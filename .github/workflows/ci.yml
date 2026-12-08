@@ -1,0 +1,164 @@
+name: CI & Release
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Linux x86
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build, test, and verify glibc <= 2.17
+        run: |
+          docker run --rm -v "${GITHUB_WORKSPACE}:/work" -w /work \
+            hun1er/oracle-7-cxx-build-env-gnu:latest \
+            bash -lc '
+              set -euo pipefail
+              gcc --version
+              ldd --version
+              cmake -S . -B build/linux -G Ninja \
+                -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_C_COMPILER=gcc \
+                -DCMAKE_CXX_COMPILER=g++ \
+                -DCMAKE_C_FLAGS="-m32" \
+                -DCMAKE_CXX_FLAGS="-m32" \
+                -DCMAKE_EXE_LINKER_FLAGS="-m32" \
+                -DCMAKE_SHARED_LINKER_FLAGS="-m32" \
+                -DHBF_BUILD_TESTS=ON
+              cmake --build build/linux --parallel
+              ctest --test-dir build/linux --output-on-failure
+
+              SO="build/linux/hitbox_fixer_mm_i386.so"
+              ls -lh "$SO"
+              ldd "$SO"
+              if ldd "$SO" | grep -qE "libstdc\+\+|libgcc_s"; then
+                echo "ERROR: dynamic libstdc++ or libgcc_s dependency detected!"
+                exit 1
+              fi
+              MAX_GLIBC=$(readelf -V "$SO" | grep -oE "GLIBC_[0-9]+\.[0-9]+" | sort -uV | tail -n 1 || true)
+              echo "Max required GLIBC version: ${MAX_GLIBC:-none}"
+              if [ -n "$MAX_GLIBC" ]; then
+                BAD=$(readelf -V "$SO" | grep -oE "GLIBC_[0-9]+\.[0-9]+" | sort -uV | awk -F"[_.]" "(\$2 > 2) || (\$2 == 2 && \$3 > 17)")
+                if [ -n "$BAD" ]; then
+                  echo "ERROR: symbols newer than GLIBC_2.17 found: $BAD"
+                  exit 1
+                fi
+              fi
+            '
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hitbox_fixer-linux-i386
+          path: build/linux/hitbox_fixer_mm_i386.so
+
+  build-windows:
+    name: Windows x86
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x86
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x86
+
+      - name: Configure (MSVC x86)
+        run: |
+          cmake -S . -B build/windows -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=cl `
+            -DCMAKE_CXX_COMPILER=cl `
+            -DHBF_BUILD_TESTS=ON `
+            -DHBF_BUILD_CLIENT_VIS=ON
+
+      - name: Build
+        run: cmake --build build/windows --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build/windows --output-on-failure
+
+      - name: Verify /MT static CRT linkage
+        run: |
+          foreach ($bin in @("build/windows/hitbox_fixer_mm.dll", "build/windows/hitbox_vis.asi")) {
+            Write-Host "=== $bin ==="
+            $deps = dumpbin /dependents $bin
+            $deps | Select-String "\.dll"
+            if ($deps -match "VCRUNTIME|MSVCP|UCRTBASE|api-ms-win-crt") {
+              Write-Error "Dynamic CRT dependency detected in $bin!"
+              exit 1
+            }
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: hitbox_fixer-windows-x86
+          path: |
+            build/windows/hitbox_fixer_mm.dll
+            build/windows/hitbox_vis.asi
+
+  package-and-release:
+    name: Package & Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Linux artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: hitbox_fixer-linux-i386
+          path: stage/addons/hitbox_fixer
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: hitbox_fixer-windows-x86
+          path: stage/win_tmp
+
+      - name: Assemble release archive
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          mkdir -p stage/addons/hitbox_fixer stage/client_vis
+          mv stage/win_tmp/hitbox_fixer_mm.dll stage/addons/hitbox_fixer/
+          mv stage/win_tmp/hitbox_vis.asi stage/client_vis/
+          rm -rf stage/win_tmp
+          cp dist/hbf.cfg stage/addons/hitbox_fixer/
+          if [ -n "${RELEASE_TAG}" ]; then
+            VER="${RELEASE_TAG}"
+          else
+            VER="dev-${GITHUB_SHA::7}"
+          fi
+          echo "RELEASE_ARCHIVE=hitbox_fixer-${VER}.zip" >> "$GITHUB_ENV"
+          (cd stage && zip -r "../hitbox_fixer-${VER}.zip" addons client_vis)
+          ls -lh "hitbox_fixer-${VER}.zip"
+
+      - name: Upload combined package
+        uses: actions/upload-artifact@v4
+        with:
+          name: hitbox_fixer-package
+          path: hitbox_fixer-*.zip
+
+      - name: Attach archive to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "${RELEASE_TAG}" "${RELEASE_ARCHIVE}" --clobber

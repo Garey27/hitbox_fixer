@@ -1,101 +1,244 @@
-cmake_minimum_required(VERSION 3.18)
-project(HitboxFix LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.24)
+set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
+project(hitbox_fixer VERSION 3.0.0 LANGUAGES C CXX)
 
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
-include(cmake-version4git)
-
-PROJECT_VERSION_FROM_GIT()
-add_definitions(${PROJECT_VERSION4GIT_CFLAGS})
-
-add_library(HitboxFix SHARED
-    include/cssdk/public/interface.cpp
-    src/mem/handles.cpp
-    src/mem/patternscan.cpp
-    src/dllapi.cpp
-    src/engine_api.cpp
-    src/engine_rehlds_api.cpp
-    src/h_export.cpp
-    src/main.cpp
-    src/meta_api.cpp
-    src/mod_regamedll_api.cpp
-    src/sdk_util.cpp 
-    src/animation.cpp
-)
-
-target_include_directories(HitboxFix PRIVATE 
-    include
-    include/cssdk/common
-    include/cssdk/dlls
-    include/cssdk/dlls/API
-    include/cssdk/dlls/bot
-    include/cssdk/dlls/hostage
-    include/cssdk/engine
-    include/cssdk/game_shared
-    include/cssdk/game_shared/bot
-    include/cssdk/pm_shared
-    include/cssdk/public
-    include/cssdk/public/cl_dll
-    include/cssdk/public/HLTV
-    include/cssdk/public/steam
-    include/cssdk/public/tier0
-    include/cssdk/public/vgui
-    include/metamod
-    src/mem
-    src
-    dep/subhook
-)
-
-set(SUBHOOK_STATIC ON)
-set(SUBHOOK_TESTS OFF)
-
-add_subdirectory(dep/subhook) 
-
-if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    add_compile_definitions(-D_CRT_SECURE_NO_WARNINGS)
-    target_link_options(HitboxFix PRIVATE /EXPORT:GiveFnptrsToDll=_GiveFnptrsToDll@8 /SECTION:.data,RW)
-    target_compile_options(HitboxFix PRIVATE 
-        /std:c++20
-        /ZI
-        /Zc:strictStrings-
-    )
-    set_target_properties(subhook PROPERTIES
-        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
-    )
-    set_target_properties(HitboxFix PROPERTIES
-        MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>"
-    )
-    target_link_libraries(HitboxFix PRIVATE psapi.lib dbghelp.lib Ws2_32.lib)
-else()
-    target_compile_options(HitboxFix PRIVATE 
-        -std=c++20
-        -Wno-conversion-null
-        -Wno-format
-        -Wno-write-strings
-        -fpermissive
-        -D_vsnprintf=vsnprintf
-        -m32
-    )
-    target_link_options(HitboxFix PRIVATE -m32)
-    target_compile_features(HitboxFix PUBLIC cxx_std_20)
-    set_target_properties(HitboxFix PROPERTIES 
-        COMPILE_FLAGS "-m32"
-        LINK_FLAGS "-m32"
-        POSITION_INDEPENDENT_CODE ON
-    )
-    target_compile_options(subhook PRIVATE -m32 -fPIC)
-    target_link_options(subhook PRIVATE -m32)
-    target_link_libraries(HitboxFix PRIVATE -static-libstdc++ -static-libgcc)
+if(MSVC)
+  set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 
-target_link_libraries(HitboxFix PRIVATE subhook)
-set_target_properties(HitboxFix PROPERTIES PREFIX "")
+option(HBF_BUILD_TESTS "Build unit tests" ON)
+option(HBF_BUILD_CLIENT_VIS "Build Windows x86 client-side hitbox visualizer" ON)
 
-if (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    set_target_properties(HitboxFix PROPERTIES OUTPUT_NAME "hitbox_fix_mm")
-else()
-    set_target_properties(HitboxFix PROPERTIES OUTPUT_NAME "hitbox_fix_mm_i386")
+include(FetchContent)
+
+set(SPDLOG_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+set(SPDLOG_BUILD_EXAMPLE OFF CACHE BOOL "" FORCE)
+set(SPDLOG_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  spdlog
+  GIT_REPOSITORY https://github.com/gabime/spdlog.git
+  GIT_TAG v1.15.0
+  GIT_SHALLOW TRUE
+)
+
+set(ZYDIS_BUILD_SHARED_LIB OFF CACHE BOOL "" FORCE)
+set(ZYDIS_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+set(ZYDIS_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(ZYDIS_BUILD_MAN OFF CACHE BOOL "" FORCE)
+set(ZYDIS_BUILD_DOXYGEN OFF CACHE BOOL "" FORCE)
+set(ZYAN_FORCE_ASSERTS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+  zydis
+  GIT_REPOSITORY https://github.com/zyantific/zydis.git
+  GIT_TAG v4.1.0
+  GIT_SHALLOW TRUE
+)
+
+FetchContent_MakeAvailable(spdlog zydis)
+if(NOT TARGET Zydis::Zydis AND TARGET Zydis)
+  add_library(Zydis::Zydis ALIAS Zydis)
+endif()
+
+add_library(hbf_lz4 STATIC
+  third_party/lz4/lz4.c
+)
+target_include_directories(hbf_lz4 SYSTEM PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/third_party/lz4
+)
+
+add_library(hbf_core_lib STATIC
+  src/memory/module.cpp
+  src/memory/pattern.cpp
+  src/memory/inline_hook.cpp
+  src/studio/math.cpp
+  src/studio/gait.cpp
+  src/lagcomp/history.cpp
+  src/protocol/vis_protocol.cpp
+)
+
+target_include_directories(hbf_core_lib
+  PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(hbf_core_lib
+  PUBLIC
+    HBF_VERSION_STR="${PROJECT_VERSION}"
+)
+
+target_link_libraries(hbf_core_lib
+  PUBLIC
+    Zydis::Zydis
+    hbf_lz4
+)
+
+if(UNIX AND NOT APPLE)
+  find_package(Threads REQUIRED)
+  target_link_libraries(hbf_core_lib PUBLIC dl Threads::Threads)
+endif()
+
+set(HBF_PLUGIN_SOURCES
+  src/core/config.cpp
+  src/core/logger.cpp
+  src/core/meta_api.cpp
+  src/core/plugin.cpp
+  src/engine/engine_bridge.cpp
+  src/engine/gamedll_bridge.cpp
+  src/studio/bones.cpp
+  src/lagcomp/compensator.cpp
+  src/debug/visualizer.cpp
+  src/debug/vis_stream.cpp
+)
+
+if(WIN32)
+  list(APPEND HBF_PLUGIN_SOURCES src/core/exports.def)
+endif()
+
+add_library(hitbox_fixer_mm SHARED ${HBF_PLUGIN_SOURCES})
+
+target_include_directories(hitbox_fixer_mm
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_include_directories(hitbox_fixer_mm SYSTEM
+  PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/common
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/dlls
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/engine
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/game_shared
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/pm_shared
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/public
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/metamod
+)
+
+target_link_libraries(hitbox_fixer_mm
+  PRIVATE
+    hbf_core_lib
+    spdlog::spdlog
+)
+
+set_target_properties(hitbox_fixer_mm PROPERTIES
+  PREFIX ""
+  CXX_VISIBILITY_PRESET hidden
+  VISIBILITY_INLINES_HIDDEN ON
+)
+
+if(UNIX AND NOT APPLE)
+  set_target_properties(hitbox_fixer_mm PROPERTIES
+    OUTPUT_NAME "hitbox_fixer_mm_i386"
+  )
+  target_link_options(hitbox_fixer_mm PRIVATE -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL)
+endif()
+
+function(hbf_apply_warnings target_name)
+  if(MSVC)
+    target_compile_options(${target_name} PRIVATE
+      /W4
+      /wd4100
+      /wd4201
+      /wd4996
+    )
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      target_compile_options(${target_name} PRIVATE -Wno-unused-parameter)
+    endif()
+    target_compile_definitions(${target_name} PRIVATE
+      _CRT_SECURE_NO_WARNINGS
+      NOMINMAX
+      WIN32_LEAN_AND_MEAN
+    )
+  else()
+    target_compile_options(${target_name} PRIVATE
+      -Wall
+      -Wextra
+      -Wno-unused-parameter
+      -fno-strict-aliasing
+    )
+    target_compile_definitions(${target_name} PRIVATE
+      LINUX
+      _LINUX
+      POSIX
+    )
+  endif()
+endfunction()
+
+hbf_apply_warnings(hbf_core_lib)
+hbf_apply_warnings(hitbox_fixer_mm)
+
+if(WIN32 AND HBF_BUILD_CLIENT_VIS)
+  add_library(hitbox_vis SHARED
+    client_vis/src/dllmain.cpp
+    client_vis/src/hooks.cpp
+    client_vis/src/renderer.cpp
+    client_vis/src/hud.cpp
+    client_vis/exports.def
+  )
+
+  target_include_directories(hitbox_vis
+    PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/src
+      ${CMAKE_CURRENT_SOURCE_DIR}/client_vis/src
+  )
+
+  target_include_directories(hitbox_vis SYSTEM
+    PRIVATE
+      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/common
+      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/dlls
+      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/engine
+      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/game_shared
+      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/pm_shared
+      ${CMAKE_CURRENT_SOURCE_DIR}/third_party/sdk/cssdk/public
+  )
+
+  target_link_libraries(hitbox_vis
+    PRIVATE
+      hbf_core_lib
+      opengl32
+  )
+
+  set_target_properties(hitbox_vis PROPERTIES
+    PREFIX ""
+    OUTPUT_NAME "hitbox_vis"
+    SUFFIX ".asi"
+  )
+
+  hbf_apply_warnings(hitbox_vis)
+endif()
+
+if(HBF_BUILD_TESTS)
+  enable_testing()
+  set(gtest_force_shared_crt OFF CACHE BOOL "" FORCE)
+  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(
+    googletest
+    GIT_REPOSITORY https://github.com/google/googletest.git
+    GIT_TAG v1.15.2
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(googletest)
+
+  add_executable(hbf_tests
+    tests/math_test.cpp
+    tests/pattern_test.cpp
+    tests/gait_test.cpp
+    tests/history_test.cpp
+    tests/inline_hook_test.cpp
+    tests/vis_protocol_test.cpp
+  )
+
+  target_link_libraries(hbf_tests
+    PRIVATE
+      hbf_core_lib
+      GTest::gtest_main
+  )
+
+  hbf_apply_warnings(hbf_tests)
+
+  include(GoogleTest)
+  gtest_discover_tests(hbf_tests)
 endif()

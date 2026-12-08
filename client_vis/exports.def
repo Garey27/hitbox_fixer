@@ -1,0 +1,3 @@
+EXPORTS
+    RIB_Main
+    _RIB_Main@20 = RIB_Main

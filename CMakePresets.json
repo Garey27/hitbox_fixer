@@ -1,0 +1,112 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "win-x86-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_C_FLAGS": "-m32",
+        "CMAKE_CXX_FLAGS": "-m32",
+        "CMAKE_EXE_LINKER_FLAGS": "/machine:X86",
+        "CMAKE_SHARED_LINKER_FLAGS": "/machine:X86",
+        "CMAKE_STATIC_LINKER_FLAGS": "/machine:X86",
+        "HBF_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-x86-release",
+      "displayName": "Windows x86 Release",
+      "inherits": "win-x86-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "win-x86-debug",
+      "displayName": "Windows x86 Debug",
+      "inherits": "win-x86-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-x86-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_C_FLAGS": "-m32",
+        "CMAKE_CXX_FLAGS": "-m32",
+        "HBF_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-x86-release",
+      "displayName": "Linux x86 Release",
+      "inherits": "linux-x86-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "linux-x86-debug",
+      "displayName": "Linux x86 Debug",
+      "inherits": "linux-x86-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "win-x86-release",
+      "configurePreset": "win-x86-release"
+    },
+    {
+      "name": "win-x86-debug",
+      "configurePreset": "win-x86-debug"
+    },
+    {
+      "name": "linux-x86-release",
+      "configurePreset": "linux-x86-release"
+    },
+    {
+      "name": "linux-x86-debug",
+      "configurePreset": "linux-x86-debug"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "win-x86-release",
+      "configurePreset": "win-x86-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-x86-debug",
+      "configurePreset": "win-x86-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-x86-release",
+      "configurePreset": "linux-x86-release",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}
