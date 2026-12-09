@@ -2,9 +2,9 @@ name: CI & Release
 
 on:
   push:
-    branches: [master, main]
+    branches: [dev, master, main]
   pull_request:
-    branches: [master, main]
+    branches: [dev, master, main]
   release:
     types: [published]
   workflow_dispatch:
