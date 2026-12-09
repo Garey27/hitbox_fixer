@@ -43,8 +43,8 @@ jobs:
               SO="build/linux/hitbox_fixer_mm_i386.so"
               ls -lh "$SO"
               readelf -d "$SO" | grep NEEDED
-              if readelf -d "$SO" | grep NEEDED | grep -qE "libstdc\+\+"; then
-                echo "ERROR: dynamic libstdc++ dependency detected!"
+              if readelf -d "$SO" | grep NEEDED | grep -qE "libstdc\+\+|libgcc_s"; then
+                echo "ERROR: dynamic libstdc++ or libgcc_s dependency detected!"
                 exit 1
               fi
               MAX_GLIBC=$(readelf -V "$SO" | grep -oE "GLIBC_[0-9]+\.[0-9]+" | sort -uV | tail -n 1 || true)

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 set(CMAKE_POLICY_DEFAULT_CMP0091 NEW)
-project(hitbox_fixer VERSION 3.0.0 LANGUAGES C CXX)
+project(hitbox_fixer VERSION 3.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -134,10 +134,22 @@ if(UNIX AND NOT APPLE)
     OUTPUT_NAME "hitbox_fixer_mm_i386"
   )
   target_link_options(hitbox_fixer_mm PRIVATE
-    -static-libstdc++
-    -static-libgcc
+    -nodefaultlibs
     -Wl,--as-needed
     -Wl,--exclude-libs,ALL
+  )
+  target_link_libraries(hitbox_fixer_mm PRIVATE
+    -Wl,-Bstatic
+    -Wl,--start-group
+    -lstdc++
+    -lgcc
+    -lgcc_eh
+    -Wl,--end-group
+    -Wl,-Bdynamic
+    -lm
+    -ldl
+    -lpthread
+    -lc
   )
 endif()
 
